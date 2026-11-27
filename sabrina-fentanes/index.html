@@ -978,11 +978,11 @@ geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
 geo.setAttribute('aRand', new THREE.BufferAttribute(rand,1));
 geo.setAttribute('aKind', new THREE.BufferAttribute(kind,1));
 
-const brainU = {...uniforms, uFade:{value:1}};
+const brainU = {...uniforms, uFade:{value:1}, uSolid:{value:1}}; // solid, lit points: reads as a brain, no glow
 const pointMat = new THREE.ShaderMaterial({
-  uniforms: brainU, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  uniforms: brainU, transparent:true, depthWrite:false, blending:THREE.NormalBlending,
   vertexShader:`
-    uniform float uTime,uPR,uSize,uDive;
+    uniform float uTime,uPR,uSize,uDive,uSolid;
     attribute float aRand,aKind;
     varying float vA; varying vec3 vC;
     void main(){
@@ -993,7 +993,8 @@ const pointMat = new THREE.ShaderMaterial({
       vec4 mv = modelViewMatrix * vec4(p,1.0);
       float d = -mv.z;
       float big = step(0.955, aRand);
-      float s = uSize * (aKind>2.5 ? 0.55 : 1.0) * (0.55 + aRand*0.6 + big*1.4);
+      big *= 1.0 - uSolid;
+      float s = uSize * (aKind>2.5 ? 0.55 : 1.0) * (0.55 + aRand*0.6 + big*1.4) * mix(1.0, 0.62, uSolid);
       gl_PointSize = min(s * uPR / d, 26.0*uPR);
       gl_Position = projectionMatrix * mv;
       float sig = sin(dot(position, vec3(0.55,0.8,0.35))*7.0 - uTime*1.5 + aRand*0.6);
@@ -1006,13 +1007,22 @@ const pointMat = new THREE.ShaderMaterial({
       vC = mix(vC, iri*vec3(0.8,0.7,1.0) + vec3(0.12,0.1,0.18), 0.38);
       vC += spark * vec3(0.55,0.65,1.0) * 1.6;
       vA = (aKind>2.5 ? 0.18 : 0.5) * tw * smoothstep(0.04, 0.5, d);
+      // solid look: matte points shaded by a soft key light, so the folds and lobes read clearly
+      vec3 hc = vec3(sign(position.x)*0.25*step(aKind,0.5), 0.0, 0.0);
+      vec3 nW = normalize(mat3(modelMatrix)*normalize(position - hc + vec3(0.0001)));
+      float lam = clamp(dot(nW, normalize(vec3(-0.35,0.75,0.6))), 0.0, 1.0);
+      vec3 solidC = mix(vec3(0.27,0.31,0.55), vec3(0.9,0.91,0.98), 0.15 + 0.85*lam);
+      float solidA = (aKind>2.5 ? 0.0 : 0.95) * smoothstep(0.04, 0.5, d);
+      vC = mix(vC, solidC, uSolid);
+      vA = mix(vA, solidA, uSolid);
     }`,
   fragmentShader:`
-    uniform float uDim,uFade;
+    uniform float uDim,uFade,uSolid;
     varying float vA; varying vec3 vC;
     void main(){
       vec2 c = gl_PointCoord - 0.5; float r = length(c);
       float a = smoothstep(0.5, 0.0, r); a *= a;
+      a = mix(a, 1.0 - smoothstep(0.32, 0.5, r), uSolid);
       gl_FragColor = vec4(vC, a * vA * uDim * uFade);
     }`
 });
@@ -1047,11 +1057,11 @@ brain.add(new THREE.LineSegments(lgeo, new THREE.ShaderMaterial({
       vec3 p = position + normalize(position+vec3(0.0001))*smoothstep(0.45,1.0,uDive)*(0.25+aR*1.6);
       gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
   fragmentShader:`
-    uniform float uTime,uDim,uFade; varying float vT,vR;
+    uniform float uTime,uDim,uFade,uDive; varying float vT,vR;
     void main(){
       float x = fract(uTime*0.22 + vR*7.0);
       float pulse = exp(-pow((vT - x)*7.0, 2.0));
-      gl_FragColor = vec4(vec3(0.65,0.75,1.0), (0.05 + pulse*0.55) * uDim * uFade);
+      gl_FragColor = vec4(vec3(0.65,0.75,1.0), (0.05 + pulse*0.55) * uDim * uFade * smoothstep(0.3, 0.8, uDive));
     }`
 })));
 
@@ -1172,7 +1182,8 @@ dgeo.setAttribute('position', new THREE.BufferAttribute(dp,3));
 dgeo.setAttribute('aRand', new THREE.BufferAttribute(dr,1));
 dgeo.setAttribute('aKind', new THREE.BufferAttribute(dk,1));
 const dustMat = pointMat.clone();
-dustMat.uniforms = {...uniforms, uFade:{value:.8}};
+dustMat.uniforms = {...uniforms, uFade:{value:.8}, uSolid:{value:0}};
+dustMat.blending = THREE.AdditiveBlending;
 const dust = new THREE.Points(dgeo, dustMat);
 scene.add(dust);
 
@@ -1340,7 +1351,8 @@ const MSC = small ? [.6,.55,.5,.55] : [1.05,1,.95,.85];
 const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.UnsignedByteType }); // clamp light like the plain canvas did
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), small ? .35 : .42, .25, .78);
+const BLOOM = small ? .35 : .42;
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .25, .78);
 composer.addPass(bloom); // last pass draws straight to the screen, keeping the brand navy untouched
 
 /* ---------- motion ---------- */
@@ -1408,7 +1420,9 @@ function frame(now){
   for(const c of cards){
     c.getWorldPosition(tmpW);
     const depth = ssf(tmpW.z, -RR, RR*.8);
-    c.material.uniforms.uAlpha.value = ringFade*(.32 + .68*depth);
+    // a panel passing right in front of the brain turns almost clear, so the brain stays readable
+    const inFront = ssf(tmpW.z, RR*.2, RR*.85) * (1 - ssf(Math.abs(tmpW.x), RR*.35, RR*.8));
+    c.material.uniforms.uAlpha.value = ringFade*(.32 + .68*depth)*(1 - .82*inFront);
     c.renderOrder = tmpW.z > 0 ? 2 : -1;
   }
 
@@ -1422,6 +1436,8 @@ function frame(now){
   const lotusW = ci===0 ? 1-sm : 0;
   morph.rotation.set(.15*(1-spiralW) + .5*lotusW, (reduce?0:t*.15)*(1-spiralW), (reduce?0:-t*.35)*spiralW);
 
+  bloom.strength = BLOOM*ssf(sp, .85, 1);
+  brainU.uSolid.value = 1 - ssf(sp, .55, .9); // inside the brain the points soften back into a starfield
   composer.render();
   requestAnimationFrame(frame);
 }
