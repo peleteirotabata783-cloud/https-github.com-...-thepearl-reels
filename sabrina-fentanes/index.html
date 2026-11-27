@@ -435,6 +435,7 @@ h2 .wi,.syn-t .wi{color:rgb(238 242 251 / clamp(0, calc(var(--w)*2 - 1), 1));
 .plan .num{font-size:clamp(3.6rem,7vw,5.4rem)}
 .contact-actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 
+@media (min-width:681px) and (max-height:820px){ .hero h1{font-size:clamp(2.6rem,9vh,4.6rem)} .hero{gap:14px} .dive-stage{padding-bottom:calc(132px + env(safe-area-inset-bottom,0px))} }
 /* responsive */
 @media (max-width:960px){
   .nav ul{display:none}
@@ -741,6 +742,8 @@ h2 .wi,.syn-t .wi{color:rgb(238 242 251 / clamp(0, calc(var(--w)*2 - 1), 1));
   function clamp(v){return v<0?0:v>1?1:v}
   function ss(a,b,x){x=clamp((x-a)/(b-a));return x*x*(3-2*x)}
   function measure(){diveLen=Math.max(1,dive.offsetHeight-innerHeight);maxS=Math.max(1,root.scrollHeight-innerHeight);
+    // free band between the top label and the headline, where the brain must fit
+    if(scrollY<5){ SF.gapTop=heroTop.getBoundingClientRect().bottom; SF.gapBot=hero.querySelector('h1').getBoundingClientRect().top; }
     syns.forEach(function(el,i){synTop[i]=el.getBoundingClientRect().top+scrollY;synLen[i]=Math.max(1,el.offsetHeight)});update()}
   function update(){
     var y=scrollY; SF.p=clamp(y/diveLen); SF.g=clamp(y/maxS);
@@ -1407,14 +1410,24 @@ function frame(now){
   const sway = reduce ? 0 : Math.sin(t*.17)*.3;
   brain.rotation.y = (-1.25 + sway)*(1-e) + st*.25;
   brain.rotation.x = .12*(1-e);
-  brain.position.y = (camera.aspect < .8 ? .5 : .6)*(1-e);
+  // fit the brain between the "Hipnoterapia online" label and the headline, on any screen size
+  let fitS = 1, fitY = camera.aspect < .8 ? .5 : .6;
+  if(SF.gapBot > SF.gapTop){
+    const visH = 2*far*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)), ppw = innerHeight/visH;
+    const pad = 14, avail = SF.gapBot - SF.gapTop - pad*2;
+    fitS = Math.min(1.15, Math.max(.45, avail/(1.85*ppw)));
+    const cPx = (SF.gapTop + SF.gapBot)/2;
+    fitY = .02 + (innerHeight/2 - cPx)/ppw + .14*fitS;
+  }
+  brain.scale.setScalar(fitS + (1-fitS)*e);
+  brain.position.y = fitY*(1-e);
   dust.rotation.z = reduce ? 0 : t*.01;
 
   // glass panels: orbit, then fly outward past the camera as we dive in
   ring.position.y = brain.position.y;
   ring.rotation.y = (reduce ? 0 : t*.07) + e*2.4 + mx*.15;
   ring.rotation.x = .12 + my*.05;
-  ring.scale.setScalar(1 + e*2.6);
+  ring.scale.setScalar((fitS + (1-fitS)*e)*(1 + e*2.6));
   const ringFade = 1 - ssf(sp, .3, .62);
   ring.visible = ringFade > .001;
   for(const c of cards){
