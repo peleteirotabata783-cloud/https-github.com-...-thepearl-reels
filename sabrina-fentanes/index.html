@@ -286,6 +286,8 @@ footer a:hover{color:var(--ink)}
 /* ---------- reference look: iridescent type, glass panels, 3D entrances ---------- */
 :root{--iri:linear-gradient(100deg,#9DB4FF 0%,#C7A6FF 28%,#FFB3D1 52%,#8FE6FF 76%,#9DB4FF 100%)}
 @keyframes iri{to{background-position:300% 0}}
+/* gradient text is painted only inside its own box: give accents (ê, ã, ç) room above and below */
+.hero h1 em,.phrase em,h2 em .wi,.syn-t em .wi,.marquee em{display:inline-block;padding:.16em .06em .14em;margin:-.16em -.06em -.14em;line-height:1.15}
 .hero h1 em,h2 em,.syn-t em,.phrase em{color:#C7A6FF;filter:drop-shadow(0 2px 14px rgba(5,15,46,.9))}
 @supports ((-webkit-background-clip:text) or (background-clip:text)){
   .hero h1 em,.phrase em,h2 em .wi,.syn-t em .wi,.marquee em{
