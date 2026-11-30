@@ -1,5 +1,7 @@
 import React from "react";
-import { Still } from "remotion";
+import { Composition, Still } from "remotion";
+import { Film } from "./film/Film";
+import { TL } from "./anim";
 import { H, W } from "./theme";
 import { SF1 } from "./frames/SF1";
 import { SF2 } from "./frames/SF2";
@@ -21,6 +23,7 @@ const FRAMES: [string, React.FC][] = [
 
 export const RemotionRoot: React.FC = () => (
   <>
+    <Composition id="EmacreaLaunch" component={Film} durationInFrames={TL.end} fps={60} width={W} height={H} />
     {FRAMES.map(([id, C]) => (
       <Still key={id} id={id} component={C} width={W} height={H} />
     ))}
