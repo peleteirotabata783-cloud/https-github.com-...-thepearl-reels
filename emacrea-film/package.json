@@ -1,0 +1,22 @@
+{
+  "name": "emacrea-film",
+  "version": "1.0.0",
+  "description": "EMACREA launch film — programmatic chromatic-extrusion typography (Three.js)",
+  "scripts": {
+    "styleframe": "node scripts/render-still.mjs renders/emacrea-styleframe-01.png 2 0"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^5.1.0",
+    "@fontsource/fraunces": "^5.1.0",
+    "@fontsource/ibm-plex-mono": "^5.1.0",
+    "@fontsource/michroma": "^5.1.0",
+    "@fontsource/playfair-display": "^5.1.0",
+    "opentype.js": "^1.3.4",
+    "three": "^0.170.0"
+  },
+  "private": true,
+  "type": "module"
+}

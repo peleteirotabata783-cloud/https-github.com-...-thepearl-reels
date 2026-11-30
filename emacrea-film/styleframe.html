@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>EMACREA — Styleframe 01</title>
+<style>
+  html, body { margin: 0; background: #08191B; }
+  canvas { display: block; width: 540px; height: 960px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+  import { createStyleframe } from './src/styleframe.js';
+  const q = new URLSearchParams(location.search);
+  const scale = Number(q.get('scale') || 2);
+  const params = JSON.parse(q.get('p') || '{}');
+  const sf = await createStyleframe(document.getElementById('c'), { scale, base: '.', holeStrands: q.get('holes') === '1' });
+  sf.render(Number(q.get('t') || 0), params);
+  window.__done = true;
+</script>
+</body>
+</html>
