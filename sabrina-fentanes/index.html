@@ -929,7 +929,7 @@ function randDir(){ const z=rnd()*2-1, a=rnd()*Math.PI*2, r=Math.sqrt(1-z*z); re
 const rv = () => { const d=randDir(); return new THREE.Vector3(d[0],d[1],d[2]); };
 
 const uniforms = {
-  uTime:{value:0}, uPR:{value:renderer.getPixelRatio()}, uSize:{value: small ? 30 : 34},
+  uTime:{value:0}, uPR:{value:renderer.getPixelRatio()}, uSize:{value: small ? 27 : 30},
   uDive:{value:0}, uDim:{value:1}, uTrack:{value:0}, uReveal:{value:0}, uFocus:{value:0}
 };
 
@@ -1009,7 +1009,7 @@ const pointMat = new THREE.ShaderMaterial({
       vec3 iri = 0.5 + 0.5*cos(6.2831*(vec3(0.0,0.33,0.67) + position.y*0.35 + position.z*0.3 + uTime*0.035));
       vC = mix(vC, iri*vec3(0.8,0.7,1.0) + vec3(0.12,0.1,0.18), 0.38);
       vC += spark * vec3(0.55,0.65,1.0) * 1.6;
-      vA = (aKind>2.5 ? 0.28 : 0.68) * tw * smoothstep(0.04, 0.5, d);
+      vA = (aKind>2.5 ? 0.16 : 0.42) * tw * smoothstep(0.04, 0.5, d);
       // solid look: matte points shaded by a soft key light, so the folds and lobes read clearly
       vec3 hc = vec3(sign(position.x)*0.25*step(aKind,0.5), 0.0, 0.0);
       vec3 nW = normalize(mat3(modelMatrix)*normalize(position - hc + vec3(0.0001)));
@@ -1358,7 +1358,7 @@ const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
 let useComposer = true; // phones that cannot run the glow pass still get the full scene
 const BLOOM = small ? .35 : .42;
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .5, .3);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .45, .5);
 composer.addPass(bloom); // last pass draws straight to the screen, keeping the brand navy untouched
 
 /* ---------- motion ---------- */
@@ -1452,7 +1452,7 @@ function frame(now){
   const lotusW = ci===0 ? 1-sm : 0;
   morph.rotation.set(.15*(1-spiralW) + .5*lotusW, (reduce?0:t*.15)*(1-spiralW), (reduce?0:-t*.35)*spiralW);
 
-  bloom.strength = (small ? .55 : .65)*(1-ssf(sp, .3, .7)) + BLOOM*ssf(sp, .85, 1);
+  bloom.strength = (small ? .3 : .35)*(1-ssf(sp, .3, .7)) + BLOOM*ssf(sp, .85, 1);
   if(useComposer){ try{ composer.render(); }catch(err){ useComposer=false; renderer.render(scene, camera); } } else renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
