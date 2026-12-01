@@ -1,0 +1,29 @@
+{
+  "name": "connect-interference",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CONNECT — Transmissão Interrompida (Remotion, 3840x2160, 30fps)",
+  "scripts": {
+    "prepare-media": "bash scripts/prepare-media.sh",
+    "audio": "tsx scripts/build-audio.ts",
+    "studio": "remotion studio",
+    "render": "remotion render ConnectInterference out/connect-4k.mp4 --codec=h264 --crf=18 --concurrency=4 --audio-codec=aac --audio-bitrate=320k",
+    "still": "remotion still ConnectInterference out/still.png",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/space-grotesk": "^5.3.0",
+    "@remotion/cli": "^4.0.548",
+    "@remotion/media-utils": "^4.0.548",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "remotion": "^4.0.548"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
