@@ -474,7 +474,6 @@ h2 .wi,.syn-t .wi{color:rgb(238 242 251 / clamp(0, calc(var(--w)*2 - 1), 1));
   .orbit svg,.orbit-core{animation:none}
   #sabrina{margin-top:0;padding-top:var(--breath)}
   [data-anim],.syn-copy{--e:1 !important}
-  .marquee .track{transform:none !important}
   .syn-stage{position:relative;height:auto;padding-block:120px}
   .reveal,.js .reveal:not(.in){opacity:1;transform:none;transition:none}
   .scroll-hint i{animation:none}
@@ -818,7 +817,7 @@ h2 .wi,.syn-t .wi{color:rgb(238 242 251 / clamp(0, calc(var(--w)*2 - 1), 1));
     for(var x=0;x<=w;x+=2){var t=x/w; var yv=h/2+Math.sin(t*cyc*6.283+phase)*amp*Math.sin(t*3.1416); x?cx.lineTo(x,yv):cx.moveTo(x,yv)}
     cx.stroke();
     for(var mi=0;mi<marq.length;mi++){ var mq=marq[mi], half=mq.t.scrollWidth/2||1;
-      var off=((reduce?0:now*.02)+scrollY*.35)*mq.dir; var xx=-(((off%half)+half)%half);
+      var off=(now*.035+scrollY*.35)*mq.dir; var xx=-(((off%half)+half)%half);
       mq.t.style.transform='translate3d('+xx+'px,0,0)'; }
     requestAnimationFrame(draw);
   }
@@ -891,9 +890,8 @@ h2 .wi,.syn-t .wi{color:rgb(238 242 251 / clamp(0, calc(var(--w)*2 - 1), 1));
 </script>
 
 <!-- 3D brain -->
-<script type="importmap">{"imports":{"three":"./assets/three.module.min.js"}}</script>
 <script type="module">
-import * as THREE from 'three';
+import * as THREE from './assets/three.module.min.js';
 import { EffectComposer } from './assets/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from './assets/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './assets/jsm/postprocessing/UnrealBloomPass.js';
@@ -1016,7 +1014,7 @@ const pointMat = new THREE.ShaderMaterial({
       vec3 hc = vec3(sign(position.x)*0.25*step(aKind,0.5), 0.0, 0.0);
       vec3 nW = normalize(mat3(modelMatrix)*normalize(position - hc + vec3(0.0001)));
       float lam = clamp(dot(nW, normalize(vec3(-0.35,0.75,0.6))), 0.0, 1.0);
-      vec3 solidC = mix(vec3(0.27,0.31,0.55), vec3(0.9,0.91,0.98), 0.15 + 0.85*lam);
+      vec3 solidC = mix(vec3(0.36,0.4,0.68), vec3(0.97,0.97,1.0), 0.2 + 0.8*lam);
       float solidA = (aKind>2.5 ? 0.0 : 0.95) * smoothstep(0.04, 0.5, d);
       vC = mix(vC, solidC, uSolid);
       vA = mix(vA, solidA, uSolid);
@@ -1255,7 +1253,7 @@ function cardTexture(word, i){
   x.fillText(word, 320, 205);
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
 }
-const RR = small ? 1.45 : 2.15;
+const RR = small ? 1.32 : 2.15;
 Promise.race([document.fonts ? document.fonts.load('400 118px "Instrument Serif"') : null, new Promise(r=>setTimeout(r,1500))])
   .catch(()=>{}).then(() => {
     WORDS.forEach((w,i) => {
@@ -1356,8 +1354,9 @@ const MSC = small ? [.6,.55,.5,.55] : [1.05,1,.95,.85];
 const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.UnsignedByteType }); // clamp light like the plain canvas did
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
+let useComposer = true; // phones that cannot run the glow pass still get the full scene
 const BLOOM = small ? .35 : .42;
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .25, .78);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .3, .7);
 composer.addPass(bloom); // last pass draws straight to the screen, keeping the brand navy untouched
 
 /* ---------- motion ---------- */
@@ -1389,7 +1388,7 @@ function frame(now){
   const e = ease(sp);
   const far = camera.aspect < .8 ? 6.2 : 6.0;
 
-  uniforms.uTime.value = reduce ? 2 : t;
+  uniforms.uTime.value = t;
   uniforms.uDive.value = sp;
   uniforms.uDim.value = 1 - .38*ssf(sp, .06, .14) - .2*ssf(sp, .8, 1);
   uniforms.uTrack.value = st;
@@ -1409,7 +1408,7 @@ function frame(now){
   camera.position.lerpVectors(diveCam, cam, w);
   camera.lookAt(look.lerp(diveLook, 1-w));
 
-  const sway = reduce ? 0 : Math.sin(t*.17)*.3;
+  const sway = Math.sin(t*.17)*.3;
   brain.rotation.y = (-1.25 + sway)*(1-e) + st*.25;
   brain.rotation.x = .12*(1-e);
   // fit the brain between the "Hipnoterapia online" label and the headline, on any screen size
@@ -1417,17 +1416,17 @@ function frame(now){
   if(SF.gapBot > SF.gapTop){
     const visH = 2*far*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)), ppw = innerHeight/visH;
     const pad = 14, avail = SF.gapBot - SF.gapTop - pad*2;
-    fitS = Math.min(1.15, Math.max(.45, avail/(1.85*ppw)));
+    fitS = Math.min(small ? .82 : 1.15, Math.max(.45, avail/(1.85*ppw)));
     const cPx = (SF.gapTop + SF.gapBot)/2;
     fitY = .02 + (innerHeight/2 - cPx)/ppw + .14*fitS;
   }
   brain.scale.setScalar(fitS + (1-fitS)*e);
   brain.position.y = fitY*(1-e);
-  dust.rotation.z = reduce ? 0 : t*.01;
+  dust.rotation.z = t*.01;
 
   // glass panels: orbit, then fly outward past the camera as we dive in
   ring.position.y = brain.position.y;
-  ring.rotation.y = (reduce ? 0 : t*.07) + e*2.4 + mx*.15;
+  ring.rotation.y = t*(small ? .22 : .14) + e*2.4 + mx*.15;
   ring.rotation.x = .12 + my*.05;
   ring.scale.setScalar((fitS + (1-fitS)*e)*(1 + e*2.6));
   const ringFade = 1 - ssf(sp, .3, .62);
@@ -1451,9 +1450,9 @@ function frame(now){
   const lotusW = ci===0 ? 1-sm : 0;
   morph.rotation.set(.15*(1-spiralW) + .5*lotusW, (reduce?0:t*.15)*(1-spiralW), (reduce?0:-t*.35)*spiralW);
 
-  bloom.strength = BLOOM*ssf(sp, .85, 1);
+  bloom.strength = (small ? .16 : .2)*(1-ssf(sp, .3, .7)) + BLOOM*ssf(sp, .85, 1);
   brainU.uSolid.value = 1 - ssf(sp, .55, .9); // inside the brain the points soften back into a starfield
-  composer.render();
+  if(useComposer){ try{ composer.render(); }catch(err){ useComposer=false; renderer.render(scene, camera); } } else renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
