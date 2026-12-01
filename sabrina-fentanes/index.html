@@ -1031,88 +1031,105 @@ const pointMat = new THREE.ShaderMaterial({
 });
 brain.add(new THREE.Points(geo, pointMat));
 
-/* ---------- the brain as a glowing line drawing ----------
-   gyri are traced as the zero contour of the same noise field the cortex was built from
-   (marching squares on each hemisphere), plus cerebellum folia and the brainstem */
-const lineU = { uTime:uniforms.uTime, uLine:{value:1}, uDim:uniforms.uDim };
-const LP = [], LN = [];
-function hemiPoint(u0,u1,u2,h){
-  const inner = u0*h < 0, cx = h*.25;
-  let x = cx + u0*(inner ? .23 : .66);
-  let y = u1*.74*(1 - .2*THREE.MathUtils.smoothstep(-u1, .1, .3));
-  let z = u2*1.08;
-  x = cx + (x-cx)*(1 - .12*Math.max(0,u2));
-  if(!inner && u1 < .1 && u1 > -.75 && u2 > -.3) x += h*.05*Math.sin((u1+.75)/.85*Math.PI);
-  const nz = fbm(x*4.4+h*9, y*2.5, z*4.9), b = 1 + .025*Math.abs(nz);
-  return { p:[cx+(x-cx)*b, y*b, z*b], n:[(x-cx)/(inner ? .053 : .44), y/.55, z/1.17], v:nz, inner };
-}
-function addSeg(a, b){ LP.push(...a.p, ...b.p); LN.push(...a.n, ...b.n); }
-function lerpV(a, b){
-  const t = a.v/(a.v - b.v), m = (i, k) => a[k][i] + (b[k][i]-a[k][i])*t;
-  return { p:[m(0,'p'),m(1,'p'),m(2,'p')], n:[m(0,'n'),m(1,'n'),m(2,'n')] };
-}
-const NA = small ? 170 : 240, NZ = small ? 90 : 130, LEVELS = [-.2, .2];
-for(const h of [-1,1]){
-  const G = [];
-  for(let j=0;j<=NZ;j++){ const row=[]; const zz = -1 + 2*j/NZ, r = Math.sqrt(Math.max(0,1-zz*zz));
-    for(let i=0;i<=NA;i++){ const a = i/NA*Math.PI*2; row.push(hemiPoint(r*Math.cos(a), zz, r*Math.sin(a), h)); }
-    G.push(row); }
-  for(let j=0;j<NZ;j++) for(let i=0;i<NA;i++){
-    const c = [G[j][i], G[j][i+1], G[j+1][i+1], G[j+1][i]];
-    for(const lv of LEVELS){
-      const cut = [];
-      for(let e=0;e<4;e++){ const A={...c[e], v:c[e].v-lv}, B={...c[(e+1)%4], v:c[(e+1)%4].v-lv}; if((A.v<0) !== (B.v<0)) cut.push(lerpV(A,B)); }
-      if(cut.length >= 2) addSeg(cut[0], cut[1]);
-      if(cut.length === 4) addSeg(cut[2], cut[3]);
-    }
-  }
-}
-for(const h of [-1,1]){
-  let prev = null;
-  for(let k=0;k<=160;k++){ const a = k/160*Math.PI*2, pt = hemiPoint(0.001*h, Math.sin(a), Math.cos(a), h);
-    if(prev && Math.sin(a) > -.55) addSeg(prev, pt); prev = pt; }
-  prev = null;
-  for(let k=0;k<=40;k++){ const t = k/40, u2 = .5 - t*.95, u1 = -.18 + t*.42 + .06*Math.sin(t*6), u0 = Math.sqrt(Math.max(0, 1-u1*u1-u2*u2))*h;
-    const pt = hemiPoint(u0, u1, u2, h); if(prev) addSeg(prev, pt); prev = pt; }
-}
-// cerebellum folia: stacked arcs on its lower back
-for(let k=0;k<11;k++){
-  const yy = -.27 + k/10*.42, f = Math.sqrt(Math.max(0, 1 - (yy/.27)*(yy/.27)*.8)), prev = [];
-  for(let s2=0;s2<=48;s2++){
-    const a = Math.PI*.05 + s2/48*Math.PI*.9, x = Math.cos(a)*.6*f, z = -.66 - Math.sin(a)*.36*f;
-    const pt = { p:[x*(1-.25*Math.max(0,-yy/.27)), -.5+yy, z], n:[x/.36, yy/.07, (z+.66)/.13] };
-    if(prev.length) addSeg(prev[0], pt); prev[0] = pt;
-  }
-}
-// brainstem
-for(let k=0;k<4;k++){
-  const a = k/4*Math.PI*2 + .4; let prev = null;
-  for(let s2=0;s2<=10;s2++){ const t = s2/10, r = .12 - t*.03;
-    const pt = { p:[Math.cos(a)*r, -.42 - t*.62, -.3 + Math.sin(a)*r*.9 - t*.08], n:[Math.cos(a), 0, Math.sin(a)] };
-    if(prev) addSeg(prev, pt); prev = pt; }
-}
-const lineGeo = new THREE.BufferGeometry();
-lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(LP,3));
-lineGeo.setAttribute('aN', new THREE.Float32BufferAttribute(LN,3));
-const brainLines = new THREE.LineSegments(lineGeo, new THREE.ShaderMaterial({
-  uniforms: lineU, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+/* ---------- the brain as a sculpted, lit 3D model ----------
+   two hemispheres shaped into lobes (frontal, parietal, occipital, temporal), a longitudinal fissure,
+   the lateral (Sylvian) fissure, winding sulci carved from warped noise, cerebellum folia and brainstem.
+   Sulci carry a cavity value so their depth reads through shading, like a real brain. */
+const brainU2 = { uTime:uniforms.uTime, uOpacity:{value:1}, uDim:uniforms.uDim };
+const brainMat = new THREE.ShaderMaterial({
+  uniforms: brainU2, transparent:true,
   vertexShader:`
-    uniform float uTime, uLine, uDim;
-    attribute vec3 aN; varying float vA; varying vec3 vC;
+    attribute float aCav; varying float vCav; varying vec3 vNw; varying vec3 vW;
+    void main(){ vCav=aCav; vec4 w = modelMatrix*vec4(position,1.0); vW=w.xyz;
+      vNw = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*viewMatrix*w; }`,
+  fragmentShader:`
+    uniform float uTime,uOpacity,uDim; varying float vCav; varying vec3 vNw; varying vec3 vW;
     void main(){
-      vec3 n = normalize(aN + vec3(0.0001));
-      float facing = normalize(normalMatrix*n).z;
-      float lam = clamp(dot(normalize(mat3(modelMatrix)*n), normalize(vec3(-0.35,0.75,0.6))), 0.0, 1.0);
-      float pulse = pow(max(sin(dot(position, vec3(0.5,0.8,0.3))*6.0 - uTime*1.2), 0.0), 14.0);
-      vec3 iri = 0.5 + 0.5*cos(6.2831*(vec3(0.0,0.33,0.67) + position.y*0.3 + position.z*0.25 + uTime*0.03));
-      vC = mix(vec3(0.62,0.62,1.0), vec3(0.96,0.97,1.0), 0.25 + 0.75*lam);
-      vC = mix(vC, iri*vec3(0.85,0.75,1.0) + vec3(0.15,0.12,0.2), 0.22) + vec3(0.6,0.7,1.0)*pulse*0.9;
-      vA = (mix(0.1, 1.0, smoothstep(-0.15, 0.45, facing))*(0.6 + 0.4*lam) + pulse*0.5) * uLine * uDim;
-      gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
-    }`,
-  fragmentShader:`varying float vA; varying vec3 vC; void main(){ gl_FragColor = vec4(vC, vA); }`
-}));
-brain.add(brainLines);
+      vec3 N = normalize(vNw); if(!gl_FrontFacing) N = -N;
+      vec3 V = normalize(cameraPosition - vW);
+      vec3 L1 = normalize(vec3(-0.45,0.85,0.55)), L2 = normalize(vec3(0.8,-0.15,0.35)), L3 = normalize(vec3(0.0,0.2,-1.0));
+      float wrap = clamp((dot(N,L1)+0.35)/1.35, 0.0, 1.0);
+      vec3 col = vec3(0.07,0.08,0.22);
+      col += vec3(0.7,0.72,0.95)*wrap*0.5;
+      col += vec3(0.6,0.42,0.95)*max(dot(N,L2),0.0)*0.26;
+      col += vec3(0.35,0.65,1.0)*max(dot(N,L3),0.0)*0.16;
+      float ao = mix(1.0, 0.12, smoothstep(0.0, 0.75, vCav));
+      col *= ao;
+      vec3 H = normalize(L1+V); col += vec3(0.9,0.92,1.0)*pow(max(dot(N,H),0.0), 48.0)*0.32*(1.0-vCav);
+      float fres = pow(1.0 - max(dot(N,V),0.0), 2.6);
+      vec3 iri = 0.5 + 0.5*cos(6.2831*(vec3(0.0,0.33,0.67) + vW.y*0.35 + vW.z*0.25 + uTime*0.03));
+      col += mix(vec3(0.6,0.7,1.0), iri, 0.5)*fres*0.85*(1.0-0.7*vCav);
+      float pulse = pow(max(sin(dot(vW, vec3(0.5,0.8,0.3))*5.0 - uTime*1.1), 0.0), 18.0);
+      col += vec3(0.55,0.68,1.0)*pulse*0.22*(1.0-vCav);
+      gl_FragColor = vec4(col*uDim, uOpacity);
+    }`
+});
+function smooth01(a,b,x){ return THREE.MathUtils.smoothstep(x,a,b); }
+// cellular noise: distance between the nearest and second-nearest feature points (small = on a cell border)
+function worleyEdge(x,y,z){
+  const xi=Math.floor(x), yi=Math.floor(y), zi=Math.floor(z); let f1=9, f2=9;
+  for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++) for(let c=-1;c<=1;c++){
+    const X=xi+a, Y=yi+b, Z=zi+c;
+    const px = X + hash(X,Y,Z), py = Y + hash(Y+31.7,Z,X), pz = Z + hash(Z-17.3,X,Y);
+    const d = (px-x)*(px-x) + (py-y)*(py-y) + (pz-z)*(pz-z);
+    if(d < f1){ f2 = f1; f1 = d; } else if(d < f2) f2 = d;
+  }
+  return Math.sqrt(f2) - Math.sqrt(f1);
+}
+function hemisphereGeo(seedOff){
+  const g = new THREE.SphereGeometry(1, small ? 150 : 240, small ? 100 : 160);
+  const P = g.attributes.position, cav = new Float32Array(P.count), cx = .2;
+  for(let i=0;i<P.count;i++){
+    const ux = P.getX(i), uy = P.getY(i), uz = P.getZ(i);
+    const rx = .18 + .44*smooth01(-.3, .3, ux), ry = uy > 0 ? .68 : .42;
+    let x = cx + ux*rx, y = uy*ry, z = uz*1.06;
+    if(uz > .25 && uy < 0) y *= .82;                                   // flatter orbital (frontal) floor
+    x = cx + (x-cx)*(1 - .22*smooth01(.55, 1, -uz));                    // narrower occipital pole
+    y -= .1*Math.max(0, uy)*(uz - (-.15))*(uz - (-.15));                // highest point over the parietal lobe
+    const tw = Math.exp(-Math.pow((uz-.12)/.42, 2)) * smooth01(-.05, .45, ux) * smooth01(.1, -.55, uy);
+    y -= .16*tw; x += .05*tw;                                           // temporal lobe hangs low at the side
+    // outward direction of the base shape
+    let nx = (x-cx)/(rx*rx+1e-3), ny = y/(ry*ry), nz = z/1.12; const nl = Math.hypot(nx,ny,nz); nx/=nl; ny/=nl; nz/=nl;
+    // lateral (Sylvian) fissure: rises from the front-bottom toward the back
+    const sylLine = -.25 + (.55 - uz)*(.42/.85);
+    const syl = Math.exp(-Math.pow((uy - sylLine)/.045, 2)) * smooth01(-.32,-.12,uz) * smooth01(.62,.45,uz) * smooth01(.2,.45,ux);
+    // gyri: borders of a strongly warped cellular pattern give winding sulci that cover the whole surface
+    let qx = x*4.8+seedOff, qy = y*4.8, qz = z*4.8;
+    const wx = fbm(qx*.55+1.7,qy*.55,qz*.55), wy = fbm(qx*.55,qy*.55+9.2,qz*.55), wz = fbm(qx*.55,qy*.55,qz*.55+4.4);
+    qx += 1.35*wx; qy += 1.35*wy; qz += 1.35*wz;
+    const e = worleyEdge(qx, qy*.68, qz*.9), medial = smooth01(-.05, -.45, ux);
+    const groove = Math.exp(-Math.pow(e/.11, 2)) * (1 - .5*medial) * (1 - syl);
+    const crown = smooth01(.05, .45, e);
+    const d = -.048*groove + .014*crown - .085*syl;
+    P.setXYZ(i, x + nx*d, y + ny*d, z + nz*d);
+    cav[i] = Math.min(1, groove*.9 + syl);
+  }
+  g.setAttribute('aCav', new THREE.BufferAttribute(cav,1)); g.computeVertexNormals(); return g;
+}
+function cerebellumGeo(){
+  const g = new THREE.SphereGeometry(1, small ? 120 : 180, small ? 70 : 110);
+  const P = g.attributes.position, cav = new Float32Array(P.count);
+  for(let i=0;i<P.count;i++){
+    const ux = P.getX(i), uy = P.getY(i), uz = P.getZ(i);
+    let x = ux*.6*(1 - .12*Math.max(0,-uy)), y = -.5 + uy*.27, z = -.63 + uz*.37;
+    const ang = Math.atan2(uy, -uz), fol = Math.exp(-Math.pow(Math.sin(ang*26 + fbm(ux*3,uy*3,uz*3)*1.6)/.3, 2));
+    const verm = Math.exp(-Math.pow(ux/.07, 2));
+    const d = -.009*fol - .05*verm;
+    const nl = Math.hypot(ux/.6, uy/.27, uz/.37);
+    P.setXYZ(i, x + ux/.6/nl*d, y + uy/.27/nl*d, z + uz/.37/nl*d);
+    cav[i] = Math.min(1, fol*.38 + verm*.6);
+  }
+  g.setAttribute('aCav', new THREE.BufferAttribute(cav,1)); g.computeVertexNormals(); return g;
+}
+const brainMesh = new THREE.Group();
+const hemR = new THREE.Mesh(hemisphereGeo(0), brainMat);
+const hemL = new THREE.Mesh(hemisphereGeo(13.7), brainMat); hemL.scale.x = -1;
+const cereb = new THREE.Mesh(cerebellumGeo(), brainMat);
+const stemG = new THREE.CylinderGeometry(.13, .08, .46, 40, 1, true);
+stemG.setAttribute('aCav', new THREE.BufferAttribute(new Float32Array(stemG.attributes.position.count).fill(.35),1));
+const stem = new THREE.Mesh(stemG, brainMat); stem.position.set(0, -.66, -.32); stem.rotation.x = -.28;
+brainMesh.add(hemR, hemL, cereb, stem);
+brain.add(brainMesh);
 
 /* synapses inside the brain */
 const L = small ? 500 : 1100;
@@ -1439,7 +1456,7 @@ const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
 let useComposer = true; // phones that cannot run the glow pass still get the full scene
 const BLOOM = small ? .35 : .42;
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .45, .42);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0, .45, .72);
 composer.addPass(bloom); // last pass draws straight to the screen, keeping the brand navy untouched
 
 /* ---------- motion ---------- */
@@ -1533,9 +1550,10 @@ function frame(now){
   const lotusW = ci===0 ? 1-sm : 0;
   morph.rotation.set(.15*(1-spiralW) + .5*lotusW, (reduce?0:t*.15)*(1-spiralW), (reduce?0:-t*.35)*spiralW);
 
-  bloom.strength = (small ? .7 : .85)*(1-ssf(sp, .3, .7)) + BLOOM*ssf(sp, .85, 1);
-  lineU.uLine.value = 1 - ssf(sp, .3, .72);
-  brainLines.visible = lineU.uLine.value > .001;
+  bloom.strength = (small ? .38 : .45)*(1-ssf(sp, .3, .7)) + BLOOM*ssf(sp, .85, 1);
+  brainU2.uOpacity.value = 1 - ssf(sp, .3, .66);
+  brainMesh.visible = brainU2.uOpacity.value > .001;
+  brainMat.depthWrite = brainU2.uOpacity.value > .98;
   brainU.uSolid.value = 1 - ssf(sp, .55, .9); // inside the brain the points soften back into a starfield
   if(useComposer){ try{ composer.render(); }catch(err){ useComposer=false; renderer.render(scene, camera); } } else renderer.render(scene, camera);
   requestAnimationFrame(frame);
